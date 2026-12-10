@@ -1,12 +1,24 @@
-# banz-gaudi-compiler
+# Banz Gaudi Compiler
 
 [![CI](https://github.com/LiquidLava1990/banz-gaudi-compiler/actions/workflows/ci.yml/badge.svg)](https://github.com/LiquidLava1990/banz-gaudi-compiler/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/LiquidLava1990/banz-gaudi-compiler?display_name=tag)](https://github.com/LiquidLava1990/banz-gaudi-compiler/releases/tag/v1.0.0)
+[![License: AGPL-3.0 + Commercial](https://img.shields.io/badge/License-AGPL--3.0%20%2B%20Commercial-blue.svg)](./COMMERCIAL_LICENSE.md)
+[![Hardware: Intel Gaudi 2](https://img.shields.io/badge/Hardware-Intel%20Gaudi%202-0071C5.svg)](#verified-silicon-highlights)
 
-**Clean-Room Custom Graph Compiler, Direct-SCAL QMAN/ECB Runtime, Native MME Descriptor Compiler, 82 LUT-Free TPC-C Kernels, and Direct RoCEv2 Scale-Up Collective Engine for Intel Gaudi 2.**
+**Bare-metal graph compiler, native MME descriptor codegen, 82 LUT-free TPC-C kernels, and direct RoCEv2 collective runtime for Intel Gaudi 2.**
 
-Zero PyTorch. Zero vLLM. Zero SynapseAI `synLaunch` at runtime or compile time. Dual-Licensed under **GNU AGPL-3.0-or-later** AND **Commercial License** ([LICENSE](./LICENSE) + [COMMERCIAL_LICENSE.md](./COMMERCIAL_LICENSE.md)).
+`banz-gaudi-compiler` compiles and dispatches neural-network execution graphs directly onto Intel Gaudi 2 hardware engines (4 MME cores, 24 TPC cores, 5 compute EDMA engines, and 21 internal 100 Gbps RoCEv2 NICs) over user-space `libscal.so` queues with **zero PyTorch and zero SynapseAI `synLaunch`**.
 
-`banz-gaudi-compiler` compiles and dispatches LLM and neural-network execution graphs directly to Intel Gaudi 2 hardware engines (MME, 24 TPC cores, 5 EDMA engines, and 21 internal 100 Gbps RoCEv2 NICs) over `libscal.so` and `habanalabs` user-space queues.
+> Looking for the complete end-to-end LLM serving stack (model runners, Rust OpenAI & Anthropic HTTP/SSE server, prefix caching, and `banz_forge.py` weight packer)? See **[banz-f1-engine](https://github.com/LiquidLava1990/banz-f1-engine)**.
+
+### Why Banz Gaudi Compiler
+
+| Capability | Standard SynapseAI Path | **Banz Gaudi Compiler (Direct-SCAL)** |
+| :--- | :--- | :--- |
+| **Step Dispatch** | `5-15 ms/step` host `synLaunch` | **`< 0.05 ms/step`** (`PreparedChain`, `736 -> 1` outer barrier) |
+| **MME Descriptors** | Proprietary `libSynapse.so` graph compiler | **Clean-room 182-dword codegen** (`16/16` shapes `100%` bit-exact) |
+| **TPC Kernels** | Hidden SFU LUT traps under direct dispatch | **82/82 LUT-free ELFs** (`meta4=0x00`, `rodata=0`, `0` spills) |
+| **Scale-Up Collectives** | HCCL black-box runtime | **Direct RoCEv2 (`900 Gbps/card`)**, deterministic FP32 reduce, ARC LBW doorbell |
 
 ---
 

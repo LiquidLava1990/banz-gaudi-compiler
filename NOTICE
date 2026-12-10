@@ -1,0 +1,83 @@
+banz-gaudi-compiler
+Copyright (c) 2026 LiquidLava1990 / Banz F1 Project Contributors
+
+This product is dual-licensed under the GNU Affero General Public License v3.0
+or later (AGPL-3.0-or-later; see LICENSE) and a Commercial License
+(see COMMERCIAL_LICENSE.md).
+
+Third-party permissive components listed below retain their original
+Apache-2.0 / MIT / open license terms and copyright notices.
+
+----
+GaudiRT & FlashInfer-Gaudi Apache-2.0 TPC-C Kernel Attributions (Section 4(b))
+--------------------------------------------------------------------------------
+
+The following Intel Gaudi 2 TPC-C kernels and shared math headers under
+`kernels/src/` and `kernels/common/` are harvested from or modified derivatives
+of GaudiRT (https://github.com/tracycam/GaudiRT), licensed under the Apache
+License, Version 2.0 (see `kernels/MANIFEST.md` for per-file provenance).
+
+Upstream GaudiRT NOTICE (preserved verbatim per Apache-2.0 Section 4(d)):
+
+  GaudiRT
+  Copyright 2026 GaudiRT contributors
+
+  Licensed under the Apache License, Version 2.0.
+  Existing third-party copyright and attribution notices are preserved.
+  See THIRD_PARTY_NOTICES.md for component attribution and scope.
+
+  Intel, Habana, and Gaudi names identify compatible hardware or external SDK
+  dependencies and do not imply affiliation, sponsorship, or endorsement.
+
+Harvested / modified files:
+
+  - kernels/common/tpc_math_safe.h
+  - kernels/src/gdn_recurrent_common.h, kernels/src/gdn_recurrent_body.h
+  - kernels/src/norm_math.h              (Modified for Banz F1: pure-VPU rsqrt)
+  - kernels/src/apply_vocab_bitmask.c
+  - kernels/src/argmax_finish_i32.c
+  - kernels/src/attn_online_finalize_bf16.c (Modified for Banz F1)
+  - kernels/src/indexer_score_bf16.c
+  - kernels/src/kda_recurrent.c          (Modified for Banz F1: <64 KiB I-cache trim)
+  - kernels/src/gdn_recurrent.c          (Wrapper around gdn_recurrent_body.h)
+  - kernels/src/mhc_collapse_bf16.c
+  - kernels/src/mhc_ms_bf16.c              (Modified for Banz F1: pure-VPU reduction, 0 SFU LUTs)
+  - kernels/src/mhc_sinkhorn_f32.c
+  - kernels/src/rms_norm_bf16.c          (Modified for Banz F1: pure-VPU rsqrt)
+  - kernels/src/rope_tail_bf16.c
+  - kernels/src/residual_add_rms_norm_bf16.c (Adapted for Banz F1 Engine)
+
+--------------------------------------------------------------------------------
+Gaudium MIT License Attribution (`kernels/src/dspine2_ops_bf16.c`)
+--------------------------------------------------------------------------------
+
+The algorithm and serial-table decomposition in `kernels/src/dspine2_ops_bf16.c`
+are clean-room rewritten from MIT-licensed Gaudium (`ds_bridge_gaudi2.c`,
+`ds_tail_gaudi2.c`, `ds_gwalk_gaudi2.c`), retaining the upstream MIT notice:
+
+  MIT License
+
+  Copyright (c) 2026 Joseph Stackhouse
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+
+All remaining TPC-C kernels, C++20 Direct-SCAL engine sources, Python tools,
+and Rust `banz-f1-server` sources are original clean-room Apache-2.0 code
+written for Banz F1 Engine against Intel's Apache-2.0/MIT headers (`HCL` /
+`SynapseAI_Core`).

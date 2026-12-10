@@ -64,12 +64,12 @@ Verified **16/16 bit-exact** against `.bzf1` golden hardware descriptors in `tes
 
 Sparse Mixture-of-Experts (MoE) decode normally forces either host-side synchronization after Top-K routing or slow TPC-only scalar/vector GEMMs. `banz-gaudi-compiler` eliminates both bottlenecks without custom ARC firmware:
 
-1. **Routing on TPC:** `banz_topk64_bf16.c` computes Top-K expert indices and routing weights entirely on Gaudi 2 TPC cores.
+1. **Routing on TPC:** Dedicated MoE router TPC kernels compute Top-K expert indices and routing weights entirely on Gaudi 2 TPC cores (separately, `tpc_kernels/banz_topk64_bf16.c` accelerates 24-TPC Top-64 vocabulary sampling for batched `T>0` decode).
 2. **On-Card ECB Patching (`tpc_kernels/banz_patch_mme_ecb.c`):** A dedicated lightweight TPC kernel reads the routed expert IDs in HBM/SRAM and patches the pre-baked MME ECB command buffer directly in device memory:
    - Rewrites `BASE_ADDR_B` (lo/hi dwords) to point directly at each selected expert's FP8 weight slice.
    - Writes `NULL_DESC (0x83FF)` into inactive or zero-weight slots so the MME skips them cleanly in hardware with zero branch divergence.
    - Enables hardware **`RMW BF16 ADD`** on down-projection accumulation passes so routed expert outputs accumulate directly in-place without an extra reduction kernel.
-3. **MME Execution:** Immediately after the patching TPC signals its SOB, the MME ARC engine executes the patched ECBs at full hardware speed, achieving **2.20 TB/s** sustained HBM bandwidth (**89.6%** of Gaudi 2's 2.45 TB/s peak).
+3. **MME Execution:** Immediately after the patching TPC signals its SOB, the MME ARC engine executes the patched ECBs at full hardware speed, achieving **2.20 TB/s** sustained HBM bandwidth in pure MME microbenchmarks (**89.6%** of Gaudi 2's 2.45 TB/s peak; **1.89 TB/s** including the 24-TPC ECB patcher; kept opt-in `off` in live runners where 1-barrier `PCHAIN` `prmoe_f8mac` + `moe_mme_min_tokens=48` leads).
 
 ---
 
@@ -99,8 +99,8 @@ Gaudi 2 nodes interconnect 8 accelerators in an all-to-all mesh using **21 inter
 - Our collective kernels (`banz_roce_reduce_bf16.c` + `direct_roce_nic.cpp`) gather peer shards into rank-indexed slots and reduce in **strict deterministic fixed rank order in FP32** before rounding back to BF16.
 
 ### ARC LBW QMAN RoCE Doorbell (`tools/banz_qman_roce_doorbell.hpp`)
-- Rings RoCEv2 send queue doorbells directly from the Gaudi 2 ARC/QMAN Low-Bandwidth (LBW) bus rather than bouncing back to host CPU threads.
-- Silicon-verified at **8.5-17.8 us** end-to-end collective latency.
+- Rings RoCEv2 send queue doorbells directly from the Gaudi 2 `compute1` ARC/QMAN Low-Bandwidth (LBW) bus rather than bouncing back to host CPU threads.
+- Silicon-verified at **12.0-17.8 us** (1-link ring/pair) and **32.3 us** (standalone 4-card 3-link full mesh, `12.2 us` CCB launch), delivering **+3.15% throughput at live TP4 `C=12`** (`4,864/4,864` bit-exact tokens).
 
 ---
 
@@ -116,4 +116,4 @@ Gaudi 2 nodes interconnect 8 accelerators in an all-to-all mesh using **21 inter
 
 Every commit is gated by two tiers of verification:
 1. **CPU-Only CTest Suite (12 targets):** Runs in seconds on any Linux `x86_64` machine via `ctest`, validating ABI contracts, packet synthesis, Native MME 182-dword bit-exactness, PreparedChain barrier collapse, RoCE doorbell encoding, polar/INT4 KV math, and speed levers.
-2. **Silicon Gate Suite (`tests/` + `banz_gate_bench`):** Executes directly on Intel Gaudi 2 hardware to verify real HBM bandwidth, 0-ULP FP4->FP8 SRAM unpacking, Wave MME MoE pointer-swap, Top-K64 routing, and multi-card RoCEv2 collectives.
+2. **Silicon Gate Suite (`tests/` + `banz_gate_bench`):** Executes directly on Intel Gaudi 2 hardware to verify real HBM bandwidth, 0-ULP FP4->FP8 SRAM unpacking, Wave MME MoE pointer-swap, 24-TPC Top-64 vocabulary sampling, and multi-card RoCEv2 collectives.

@@ -14,11 +14,11 @@ Zero PyTorch. Zero vLLM. Zero SynapseAI `synLaunch` at runtime or compile time. 
 | :--- | :--- |
 | **Native MME Descriptor Compiler** | **16/16 shapes `100%` bit-exact** vs `.bzf1` on real silicon (`0%` overhead, zero `libSynapse.so`) |
 | **LUT-Free TPC-C Kernels** | **82/82 ELFs** (`0` spills, `0` LUT ops, `rodata=0`, `meta4=0x00`, `.text < 64 KiB`) |
-| **On-Card Wave MME FP8 Pointer-Swap** | **2.20 TB/s = 89.6%** peak HBM2E (`NULL_DESC 0x83FF` + `RMW BF16 ADD`, `0` custom ARC firmware) |
+| **On-Card Wave MME FP8 Pointer-Swap** | **2.20 TB/s = 89.6%** peak HBM2E pure MME microbench (`1.89 TB/s` w/ patcher, `NULL_DESC 0x83FF` + `RMW BF16 ADD`, `0` custom ARC firmware; opt-in `off` in live runners) |
 | **MXFP4->SRAM Weight Unpack** | **100% 0-ULP** (`0/8.4M` weights, `0/32K` scales) |
-| **`compute1` ARC LBW RoCEv2 Doorbell** | **+3.15% at `C=12`** TP4 (`100%` bit-exact, `4,864/4,864` tok, `8.5-17.8 us` latency) |
-| **24-TPC Top-64 Batched Sampling** | **3.13x (`+213%`)** at `B=16, T=1.0` (`366.8 agg_wall / 558.8 agg_dec tok/s`) |
-| **Spec-Driven Unified Runner Specs** | **12/12 frontier models** validated end-to-end |
+| **`compute1` ARC LBW RoCEv2 Doorbell** | **+3.15% at `C=12`** TP4 (`100%` bit-exact, `4,864/4,864` tok; `12-17.8 us` 1-link / `32.3 us` 4-card 3-link mesh) |
+| **24-TPC Top-64 Batched Sampling** | **3.13x wall (`+213%`)** at `B=16, T=1.0` (`366.8 agg_wall / 558.8 agg_dec tok/s`) |
+| **Spec-Driven Unified Runner Specs** | **8 shipped JSON specs + 10 synthetic presets** (`12/12` unified runner models validated) |
 
 ---
 
@@ -50,12 +50,12 @@ Zero PyTorch. Zero vLLM. Zero SynapseAI `synLaunch` at runtime or compile time. 
 ### 4. On-Card Wave MME FP8 Pointer-Swap (`banz_wave_mme_moe` + `banz_patch_mme_ecb`)
 - Executes dynamic sparse MoE GEMMs directly on Gaudi 2 MME hardware without returning to the host CPU or requiring custom ARC firmware (`0` custom ARC firmware).
 - Uses on-card TPC kernel `banz_patch_mme_ecb` to patch MME ECB `BASE_ADDR_B` pointers, toggle `NULL_DESC 0x83FF` for inactive slots, and accumulate routed experts with hardware `RMW BF16 ADD`.
-- Silicon-proven up to **2.20 TB/s** sustained HBM bandwidth (**89.6%** of Gaudi 2's 2.45 TB/s peak HBM2E bandwidth).
+- Silicon-proven up to **2.20 TB/s** sustained HBM bandwidth in pure MME microbenchmarks (**89.6%** of Gaudi 2's 2.45 TB/s peak HBM2E; **1.89 TB/s** including the 24-TPC ECB patcher; kept opt-in `off` in live runners where 1-barrier `PCHAIN` `prmoe_f8mac` + `moe_mme_min_tokens=48` leads).
 
 ### 5. Direct RoCEv2 Scale-Up Collective Engine (`direct_roce_nic` + `banz_qman_roce_doorbell`)
 - Drives Gaudi 2's 21 internal 100 Gbps scale-up RoCEv2 NICs (**900 Gbps/card** aggregate peer bandwidth across HLS-2 mesh) directly via `dlopen` of `libhbl.so.1` and `libibverbshl.so.1`, sharing the compute `core_fd` PMMU address space with zero MR/DMABUF registration overhead.
 - **Deterministic fixed-order FP32 reduction** across ranks guarantees reproducible bit-exact AllReduce / ReduceScatter / AllGather / All-to-All numerics.
-- **`compute1` ARC LBW QMAN RoCEv2 doorbell** silicon-proven at **8.5-17.8 us** end-to-end latency, delivering **+3.15% throughput at `C=12`** on TP4 with **`100%` bit-exact (`4,864/4,864` tokens)** output.
+- **`compute1` ARC LBW QMAN RoCEv2 doorbell** silicon-proven at **12.0-17.8 us** (1-link ring/pair) and **32.3 us** (standalone 4-card 3-link full mesh, `12.2 us` CCB launch), delivering **+3.15% throughput at live `C=12`** on TP4 with **`100%` bit-exact (`4,864/4,864` tokens)** output.
 - Automatic fail-closed fallback to NUMA-pinned `FastArShmArena` (hugepage-backed shared memory) for single-host debug or non-RDMA environments.
 
 ### 6. Memory & Prefetch Infrastructure

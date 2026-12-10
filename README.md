@@ -1,5 +1,7 @@
 # banz-gaudi-compiler
 
+[![CI](https://github.com/LiquidLava1990/banz-gaudi-compiler/actions/workflows/ci.yml/badge.svg)](https://github.com/LiquidLava1990/banz-gaudi-compiler/actions/workflows/ci.yml)
+
 **Clean-Room Custom Graph Compiler, Direct-SCAL QMAN/ECB Runtime, Native MME Descriptor Compiler, 82 LUT-Free TPC-C Kernels, and Direct RoCEv2 Scale-Up Collective Engine for Intel Gaudi 2.**
 
 Zero PyTorch. Zero vLLM. Zero SynapseAI `synLaunch` at runtime or compile time. Dual-Licensed under **GNU AGPL-3.0-or-later** AND **Commercial License** ([LICENSE](./LICENSE) + [COMMERCIAL_LICENSE.md](./COMMERCIAL_LICENSE.md)).
@@ -136,6 +138,7 @@ docker run --rm --cpus=8 banz-gaudi-compiler:latest
 - `tests/` - Hardware-level compiler & kernel verification tests (`test_banz_native_mme_desc.cpp`, `test_banz_wave_mme_moe.cpp`, `test_banz_fp4_sram.cpp`, `test_banz_topk64.cpp`, `test_banz_silicon_tricks.cpp`)
 - `tools/` - `banz_gate_bench.cpp`, `banz_dump_mme.cpp`, `banz_codegen_tpc.py`, and low-level dispatch headers
 - `ARCHITECTURE.md` - Deep technical walkthrough of the QMAN/ECB pipeline, Native MME layout, TPC-C rules, and RoCEv2 collectives
+- `CHANGELOG.md` - Versioned release history (`v1.0.0`)
 
 ---
 

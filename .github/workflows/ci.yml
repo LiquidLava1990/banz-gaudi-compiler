@@ -1,0 +1,41 @@
+name: CPU CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cpp-compiler-ctest:
+    name: C++20 Compiler & CTest (Ubuntu 24.04)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build g++
+
+      - name: Configure CMake (Release / Ninja)
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build compiler library, tools, and tests
+        run: cmake --build build -j "$(nproc)"
+
+      - name: Run all 12 CPU CTest suites
+        run: ctest --test-dir build --output-on-failure -V
+
+      - name: Verify offline CLI binaries
+        run: |
+          # Offline MME descriptor catalog smoke check (no Synapse or Gaudi hardware required)
+          ./build/banz_dump_mme --list
+          # Verify banz_gate_bench binary and libbanz_f1.so linkage
+          # (note: --cpu-selftest requires Gaudi runtime libscal.so and compiled TPC .o ELFs)
+          ./build/banz_gate_bench

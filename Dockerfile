@@ -23,7 +23,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-WORKDIR /workspace
+WORKDIR /opt/banz-gaudi-compiler
 
 COPY CMakeLists.txt LICENSE COMMERCIAL_LICENSE.md NOTICE README.md ARCHITECTURE.md ./
 COPY engine/ ./engine/
@@ -36,8 +36,8 @@ COPY models/ ./models/
 # Compile TPC-C kernels automatically if tpc-clang is present in the base image
 RUN set -euo pipefail; \
     if [ -x /opt/habanalabs/bin/tpc-clang ]; then \
-      mkdir -p /workspace/build/tpc_elfs; \
-      for src in /workspace/kernels/src/*.c /workspace/tpc_kernels/*.c; do \
+      mkdir -p /opt/banz-gaudi-compiler/build/tpc_elfs; \
+      for src in /opt/banz-gaudi-compiler/kernels/src/*.c /opt/banz-gaudi-compiler/tpc_kernels/*.c; do \
         base="$(basename "$src" .c)"; \
         extra_flags=""; \
         if [ "$base" = "banz_mxfp4_weight_unpack_sram" ]; then \
@@ -46,9 +46,9 @@ RUN set -euo pipefail; \
           extra_flags="-DSKV_NO_L0CS"; \
         fi; \
         /opt/habanalabs/bin/tpc-clang -march=gaudi2 -O2 $extra_flags \
-          -Wall -Wextra -Werror -I/workspace/kernels/src -I/workspace/kernels/common \
-          -c "$src" -o "/workspace/build/tpc_elfs/${base}.o"; \
-        meta4="$(readelf -x .tpc_metadata "/workspace/build/tpc_elfs/${base}.o" 2>/dev/null | awk '/0x00000000/{print substr($3,1,2); exit}')"; \
+          -Wall -Wextra -Werror -I/opt/banz-gaudi-compiler/kernels/src -I/opt/banz-gaudi-compiler/kernels/common \
+          -c "$src" -o "/opt/banz-gaudi-compiler/build/tpc_elfs/${base}.o"; \
+        meta4="$(readelf -x .tpc_metadata "/opt/banz-gaudi-compiler/build/tpc_elfs/${base}.o" 2>/dev/null | awk '/0x00000000/{print substr($3,1,2); exit}')"; \
         if [ "${meta4:-00}" != "00" ]; then \
           echo "ERROR: ${base}.o has non-zero SFU LUT metadata 0x${meta4}" >&2; \
           exit 1; \
@@ -57,9 +57,9 @@ RUN set -euo pipefail; \
     fi
 
 # Build C++20 compiler library and CTest binaries (capped to 8 threads)
-RUN cmake -S /workspace -B /workspace/build/linux-x86_64 -G Ninja -DCMAKE_BUILD_TYPE=Release \
-    && cmake --build /workspace/build/linux-x86_64 -j 8
+RUN cmake -S /opt/banz-gaudi-compiler -B /opt/banz-gaudi-compiler/build/linux-x86_64 -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    && cmake --build /opt/banz-gaudi-compiler/build/linux-x86_64 -j 8
 
-ENV LD_LIBRARY_PATH="/workspace/build/linux-x86_64:/usr/lib/habanalabs"
+ENV LD_LIBRARY_PATH="/opt/banz-gaudi-compiler/build/linux-x86_64:/usr/lib/habanalabs"
 
-CMD ["ctest", "--test-dir", "/workspace/build/linux-x86_64", "--output-on-failure", "-V"]
+CMD ["ctest", "--test-dir", "/opt/banz-gaudi-compiler/build/linux-x86_64", "--output-on-failure", "-V"]

@@ -1,0 +1,10 @@
+# Default code owners for banz-gaudi-compiler
+* @LiquidLava1990
+
+# Compiler, hardware descriptor codegen, and Direct-SCAL runtime
+/engine/ @LiquidLava1990
+/kernels/ @LiquidLava1990
+/tpc_kernels/ @LiquidLava1990
+/tools/ @LiquidLava1990
+/tests/ @LiquidLava1990
+/.github/ @LiquidLava1990

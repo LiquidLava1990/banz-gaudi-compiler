@@ -2,6 +2,21 @@
 
 All notable changes to `banz-gaudi-compiler` are documented in this file.
 
+## [v1.2.0] - PreparedChain v2 DAG, Auto-SRAM, MME B2B No-EB, QMAN Delta Compaction & Runtime Steering Hooks
+
+### Added
+- **PreparedChain v2 DAG, Auto-SRAM Activation Pinning & Safe MME B2B No-EB (`engine/`):**
+  - `auto_sram_activations` + `qman_delta_compaction` + `mme_b2b_no_eb` with post-SRAM footprint restamping and full `mme_inflight` tracking (`508-746` MME engine barriers elided bit-exact).
+  - Real 50 MHz hardware clock trace (`3,574 DEVICE_TICK`s at Qwen4 `B=1`) verifies **`0-Engine Idle` down to `0.30 ms (4.0%)`** and `12.5%` simultaneous `MME||TPC` overlap.
+  - Added `engine/include/banz/roce_inchain_doorbell.hpp` + `engine/src/roce_inchain_doorbell.cpp` (hardened `MON_ARM+FENCE` receive barrier + `pl_red` lifetime hold + transactional snapshot/restore) and `engine/include/banz/runtime_patch.hpp` + `tpc_kernels/banz_steer_project_bf16.c`.
+- **New LUT-Free TPC-C Kernels:**
+  - Added `banz_qwen4_gdn_mega_24tpc_bf16.c`, `banz_glm53_kda_mega_bf16.c`, `banz_glm53_mhc_24tpc_bf16.c`, `banz_glm53_dsa_union_gather_f8.c`, `banz_moe_router_topk_fast_bf16.c`, `banz_steer_project_bf16.c`, and `banz_topk64_fast_bf16.c`.
+- **Silicon-Verified Compiler Lift:**
+  - Qwen4 TP1 bare `K=0` decode: **`140.2 tok/s`** (`+18.8%`), `B=8` `659 tok/s`, `B=16` `875 tok/s`, `B=32` `1,070 tok/s`.
+  - GLM-5.3 TP4 bare `B=16`: **`413.9 tok/s`** (`+45.3%`, AR `-80%`) prod; **`454.6 tok/s`** (`35.20 ms`, AR `-61%`) with `compact_v5 + op9` (`fw_v1.2b`, `c2` repair-free).
+
+---
+
 ## [v1.1.0] - Single-CCB Wave MME + ARC ABI v4, 85 LUT-Free TPC Kernels & Zero-Skip Golden MME Tests
 
 ### Added

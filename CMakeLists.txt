@@ -610,4 +610,19 @@ if(BANZ_BUILD_TESTS)
     target_link_libraries(test_banz_repack_allfp8_dense PRIVATE banz_f1)
     target_compile_options(test_banz_repack_allfp8_dense PRIVATE -Wall -Wextra -Wpedantic -Werror -O2)
     add_test(NAME banz_repack_allfp8_dense COMMAND test_banz_repack_allfp8_dense "${CMAKE_CURRENT_BINARY_DIR}/dense_fp8_repack_test_tmp")
+
+    add_executable(test_banz_fw_v14_even_odd
+        tests/test_banz_fw_v14_even_odd.cpp
+    )
+    target_link_libraries(test_banz_fw_v14_even_odd PRIVATE banz_f1)
+    target_compile_options(test_banz_fw_v14_even_odd PRIVATE -Wall -Wextra -Wpedantic -Werror -O2)
+    add_test(NAME banz_fw_v14_even_odd COMMAND test_banz_fw_v14_even_odd)
+
+    add_executable(test_banz_ep4_repack_and_ksob
+        tests/test_banz_ep4_repack_and_ksob.cpp
+    )
+    target_include_directories(test_banz_ep4_repack_and_ksob PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tools)
+    target_link_libraries(test_banz_ep4_repack_and_ksob PRIVATE banz_f1)
+    target_compile_options(test_banz_ep4_repack_and_ksob PRIVATE -Wall -Wextra -Wpedantic -Werror -O2)
+    add_test(NAME banz_ep4_repack_and_ksob COMMAND test_banz_ep4_repack_and_ksob)
 endif()

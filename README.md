@@ -5,7 +5,7 @@
 [![License: AGPL-3.0 + Commercial](https://img.shields.io/badge/License-AGPL--3.0%20%2B%20Commercial-blue.svg)](./COMMERCIAL_LICENSE.md)
 [![Hardware: Intel Gaudi 2](https://img.shields.io/badge/Hardware-Intel%20Gaudi%202-0071C5.svg)](#verified-silicon-highlights)
 
-**Bare-metal graph compiler, native 182-dword MME descriptor codegen, 112 LUT-free TPC-C kernels, `PreparedChain v2` (`24-SOB SM1`) + custom MME Engine ARC ABI v5 (`fw_v1.7` "ARC Turbo"), automatic eFuse slow-TPC binning, and direct RoCEv2 collective runtime for Intel Gaudi 2.**
+**Bare-metal graph compiler, native 182-dword MME descriptor codegen, 113 LUT-free TPC-C kernels, `PreparedChain v2` (`24-SOB SM1`) + custom MME Engine ARC ABI v5 (`fw_v1.7` "ARC Turbo"), automatic eFuse slow-TPC binning, and direct RoCEv2 collective runtime for Intel Gaudi 2.**
 
 `banz-gaudi-compiler` compiles and dispatches neural-network execution graphs directly onto Intel Gaudi 2 hardware engines (4 MME cores, 24 TPC cores, 5 compute EDMA engines, and 21 internal 100 Gbps RoCEv2 NICs) over user-space `libscal.so` queues with **zero PyTorch and zero SynapseAI `synLaunch`**.
 
@@ -18,7 +18,7 @@
 | **Step Dispatch** | `5-15 ms/step` host `synLaunch` | **Single-CCB `PreparedChain v2` + `24-SOB SM1`** (`256 B` CCB, outer bars `683 -> 21`, `< 0.06 ms/step`) |
 | **MME Descriptors** | Proprietary `libSynapse.so` graph compiler | **Clean-room 182-dword codegen** (`16/16` embedded golden shapes across all 7 geometries, zero `[SKIP]`) |
 | **Dynamic Sparse MoE** | Host sync or slow TPC fallback | **Zero-firmware Wave MME (`2,248.7 GB/s` = `91.8%` HBM roof)** + volatile `4,092 B` custom MME ARC `fw_v1.7` ABI v5 ("ARC Turbo" WaveLoop + Even/Odd 2-MME) |
-| **TPC Kernels** | Hidden SFU LUT traps under direct dispatch | **112/112 LUT-free ELFs** (`105` in `kernels/src/` + `7` in `tpc_kernels/`, `meta4=0x00`, `rodata=0`, `0` spills, `.text < 64 KiB`) |
+| **TPC Kernels** | Hidden SFU LUT traps under direct dispatch | **113/113 LUT-free ELFs** (`106` in `kernels/src/` + `7` in `tpc_kernels/`, `meta4=0x00`, `rodata=0`, `0` spills, `.text < 64 KiB`) |
 | **Scale-Up Collectives** | HCCL black-box runtime | **Direct RoCEv2 (`900 Gbps/card`, `>= 64 KiB`)**, deterministic FP32 reduce, `compute1` ARC LBW doorbell |
 
 ---
@@ -31,7 +31,7 @@
 | **Zero-Firmware Single-Chain Wave MME** | **`2,248.7 GB/s` (`91.8%` Gaudi 2 HBM2E roof)** on 42-layer GLM MoE shapes |
 | **Volatile Custom MME Engine ARC ABI v5 (`fw_v1.7` "ARC Turbo")** | `4,092 B` (`MAX_STACK=96 B`) user-space ARC image: cached CQ4 CI + O(1) pow2 stride + register CQ4 prod + single-`op9` WaveLoop + Even/Odd 2-MME (`51/51` SIM, `209/209` verifier, `100%` bit-exact, **`0/8` ECC**; drives **`1,342.8 tok/s`** Qwen4 `B=32` 1-card & **`796.1 tok/s`** GLM-5.3 `B=32` TP4) |
 | **Native 182-Dword MME Descriptor Compiler** | **`16/16` embedded hardware golden shapes** `100%` bit-exact across all 7 Gaudi 2 MME geometries (zero `[SKIP]`, zero `libSynapse.so`) |
-| **LUT-Free Gaudi 2 TPC-C Kernels** | **`112/112` ELFs** (`105` in `kernels/src/` + `7` in `tpc_kernels/`): `meta4=0x00`, `.rodata=0`, `0` VRF spills, `0` SFU LUT ops, `.text < 64 KiB` (incl. Direct-Reg SplitKV-INT4, 24-TPC DSA Union, Half-Wave SwiGLU) |
+| **LUT-Free Gaudi 2 TPC-C Kernels** | **`113/113` ELFs** (`106` in `kernels/src/` + `7` in `tpc_kernels/`): `meta4=0x00`, `.rodata=0`, `0` VRF spills, `0` SFU LUT ops, `.text < 64 KiB` (incl. Zero-Sync DSA Prep, 4-Token Quartet SplitKV-INT4, 24-TPC DSA Union, Half-Wave SwiGLU) |
 | **On-Card CoW Penalty Masking (`banz_apply_penalties_bf16`)** | **`372,389/372,389` unit checks** (`tests/test_banz_device_penalty.cpp`), **`2.85x` wall speedup** (`98.6-99.1%` recovery) on penalized batched decode |
 | **MXFP4->SRAM Weight Unpack** | **`100%` 0-ULP** (`0/8.4M` weights, `0/32K` scales) |
 | **`compute1` ARC LBW RoCEv2 Doorbell** | `12.0-17.8 us` 1-link / `32.3 us` 4-card 3-link mesh, deterministic fixed-order FP32 reduce |
@@ -55,9 +55,9 @@
 - **Zero-Firmware Single-Chain Wave MME:** Uses `tpc_kernels/banz_patch_mme_ecb.c` to rewrite `BASE_ADDR_B` pointers and toggle `NULL_DESC` in device memory, achieving **`2,248.7 GB/s` (`91.8%` Gaudi 2 HBM2E roof)** on 42-layer GLM shapes with zero host round-trips.
 - **Custom MME Engine ARC ABI v5 (`fw_v1.7` "ARC Turbo", opt-in `ChainOpKind::kWaveMmeOp9`):** Volatile user-space `4,092 B` custom MME Engine ARC firmware implementing cached `CQ_CTL_CI_4`, O(1) power-of-2 stride math, register-resident CQ4 producer, single-`op9` WaveLoop, Even/Odd 2-MME split, and optional mid-wave SyncObject signaling (`51/51` SIM, `209/209` verifier, `0/8` uncorrected volatile ECC), paired with fused LUT-free TPC MoE kernels (`banz_moe_dedup_pack_f8_bf16.c`, `banz_moe_gu_scale_swiglu_f8_bf16.c`, `banz_moe_dn_scale_scatter_bf16.c`).
 
-### 4. 112 LUT-Free Gaudi 2 TPC-C Kernels (`kernels/src/` + `tpc_kernels/`)
-- **105 kernels in `kernels/src/`** plus **7 specialized kernels in `tpc_kernels/`** (including `banz_patch_mme_ecb.c`, `banz_topk64_bf16.c`, `banz_apply_penalties_bf16.c`, `banz_moe_dedup_pack_f8_bf16.c`, `banz_moe_gu_scale_swiglu_f8_bf16.c`, `banz_moe_dn_scale_scatter_bf16.c`, and direct-register 2-token interleaved `banz_splitkv_int4_attn_bf16.c` + 24-TPC sharded `banz_glm53_dsa_union_gather_f8.c`).
-- Strict silicon-safe gates across all `112/112` ELFs: `.tpc_metadata[4] == 0x00` (zero SFU LUT fetches), `.rodata == 0`, `.text < 64 KiB`, `0` VRF spills.
+### 4. 113 LUT-Free Gaudi 2 TPC-C Kernels (`kernels/src/` + `tpc_kernels/`)
+- **106 kernels in `kernels/src/`** plus **7 specialized kernels in `tpc_kernels/`** (including `banz_patch_mme_ecb.c`, `banz_topk64_bf16.c`, `banz_apply_penalties_bf16.c`, `banz_moe_dedup_pack_f8_bf16.c`, `banz_moe_gu_scale_swiglu_f8_bf16.c`, `banz_moe_dn_scale_scatter_bf16.c`, `dsa_decode_prep_bf16.c`, 4-token aligned-quartet direct-register `banz_splitkv_int4_attn_bf16.c`, and 24-TPC sharded `banz_glm53_dsa_union_gather_f8.c`).
+- Strict silicon-safe gates across all `113/113` ELFs: `.tpc_metadata[4] == 0x00` (zero SFU LUT fetches), `.rodata == 0`, `.text < 64 KiB`, `0` VRF spills.
 
 ### 5. Direct RoCEv2 Collectives, 48 MiB SRAM Arena & 5-EDMA Prefetch
 - **Direct RoCEv2 (`engine/src/direct_roce_nic.cpp`, `tools/banz_qman_roce_doorbell.hpp`):** Drives Gaudi 2's 21 internal 100 Gbps NICs (`900 Gbps/card`) over shared `core_fd` PMMU virtual addresses with deterministic fixed-order FP32 reductions and `compute1` ARC LBW doorbells, plus automatic `FastArShmArena` fallback.

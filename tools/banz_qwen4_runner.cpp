@@ -9487,6 +9487,7 @@ public:
         return (!loaded_c2_pack && !c2_rescaled) || levers.mme_moe_lossy_oracle_verified;
     }
     bool                                      wave_arc_op9_fw_authed = false;
+    bool                                      wave_arc_op9_fw_is_v5_slim = false;
     bool                                      wave_arc_op9_telem_debug = false;
     banz_wave_mme::WaveOp9AbiVersion          wave_arc_op9_abi = banz_wave_mme::WaveOp9AbiVersion::kV3FwV1_1;
     uint8_t                                   wave_arc_op9_abi_u8 = 3u; // 3=fw_v1.1b, 4=fw_v1.2a, 5=fw_v1.2b
@@ -10256,6 +10257,57 @@ public:
     // coalesces prefill-only ECBs via `defragment_scal_pool(..., evict_decode_caches=false)`, and
     // falls back to universal slice-and-stream down to 1 tile (~86 KiB) while keeping warm 64K
     // decode pools (`c5_attn_cache`, `seg_plan_cache`, `ccb_cache`) 100% protected!
+    std::function<bool()> make_prefill_reclaim_cb(bool& defragged_flag, const char* tag) noexcept {
+        return [this, &defragged_flag, tag]() noexcept -> bool {
+            if (reclaim_one_prefill_cache_entry()) return true;
+            if (!defragged_flag) {
+                defragged_flag = true;
+                return defragment_scal_pool(tag, /*evict_decode_caches=*/false);
+            }
+            return false;
+        };
+    }
+
+    // Resident reusable template replay capped to <= 2 MiB (`res_cap_2m = 16` tiles ~1.44 MiB).
+    // Returns true when the layer ran. Any failure returns false so the caller still tries the
+    // non-resident flash plan; a non-OOM failure (for example a template sentinel mismatch) is
+    // counted and, after a short streak, disables the resident path instead of sending every
+    // prefill layer to TPC attention.
+    bool try_resident_prefill_flash(banz_qwen4_p3::Qwen4PrefillFlashArgs& fa,
+                                    const char* phase_tag,
+                                    uint32_t res_cap_2m,
+                                    uint64_t ob_before,
+                                    bool warned_before) noexcept {
+        bool res_defragged = false;
+        if (flash_attn_ctx.try_run_layer(fa, phase_tag, make_prefill_reclaim_cb(res_defragged, "prefill_flash_res"))) {
+            flash_attn_ctx.note_resident_success();
+            return true;
+        }
+        if (flash_attn_ctx.oom_bypasses == ob_before) {
+            flash_attn_ctx.note_resident_soft_failure(phase_tag);
+            return false;
+        }
+        // SCAL pool OOM: retry smaller single-buffered resident templates (8 tiles ~720 KiB,
+        // 4 tiles ~376 KiB) after coalescing prefill-only caches (decode caches stay protected).
+        (void)defragment_scal_pool("prefill_flash_res_shrink", /*evict_decode_caches=*/false);
+        constexpr uint32_t kSmallerResCaps[2] = {8u, 4u};
+        for (const uint32_t rcap : kSmallerResCaps) {
+            if (rcap >= res_cap_2m) continue;
+            auto fa_sm = fa;
+            fa_sm.resident_max_template_tiles = rcap;
+            fa_sm.resident_double_buffer      = false;
+            bool sm_defragged = false;
+            if (flash_attn_ctx.try_run_layer(fa_sm, phase_tag,
+                                             make_prefill_reclaim_cb(sm_defragged, "prefill_flash_res_sm"))) {
+                flash_attn_ctx.oom_bypasses    = ob_before;
+                flash_attn_ctx.warned_fallback = warned_before;
+                flash_attn_ctx.note_resident_success();
+                return true;
+            }
+        }
+        return false;
+    }
+
     bool run_prefill_flash_layer_capped(banz_qwen4_p3::Qwen4PrefillFlashArgs& fa,
                                         const char* phase_tag) noexcept {
         if (!fa.enabled) return false;
@@ -10264,47 +10316,13 @@ public:
         const uint32_t res_cap_2m   = compute_flash_resident_tile_cap(eff_tpc);
         fa.resident_max_template_tiles = res_cap_2m;
 
-        auto make_prefill_reclaim_cb = [&](bool& defragged_flag, const char* tag) {
-            return [&, tag]() noexcept -> bool {
-                if (reclaim_one_prefill_cache_entry()) return true;
-                if (!defragged_flag) {
-                    defragged_flag = true;
-                    return defragment_scal_pool(tag, /*evict_decode_caches=*/false);
-                }
-                return false;
-            };
-        };
-
         const uint64_t ob_before = flash_attn_ctx.oom_bypasses;
         const bool warned_before = flash_attn_ctx.warned_fallback;
 
-        // 1) Fast path: resident reusable template replay capped to <= 2 MiB (`res_cap_2m = 16` tiles ~1.44 MiB).
-        if (fa.use_resident_template) {
-            bool res_defragged = false;
-            if (flash_attn_ctx.try_run_layer(fa, phase_tag, make_prefill_reclaim_cb(res_defragged, "prefill_flash_res"))) {
-                return true;
-            }
-            // Only enter smaller-template / slice-and-stream recovery if failure was a SCAL pool OOM!
-            if (flash_attn_ctx.oom_bypasses == ob_before) {
-                return false;
-            }
-            // Retry smaller single-buffered resident templates (8 tiles ~720 KiB, 4 tiles ~376 KiB)
-            // after coalescing prefill-only caches (decode caches remain 100% protected!).
-            (void)defragment_scal_pool("prefill_flash_res_shrink", /*evict_decode_caches=*/false);
-            constexpr uint32_t kSmallerResCaps[2] = {8u, 4u};
-            for (const uint32_t rcap : kSmallerResCaps) {
-                if (rcap >= res_cap_2m) continue;
-                auto fa_sm = fa;
-                fa_sm.resident_max_template_tiles = rcap;
-                fa_sm.resident_double_buffer      = false;
-                bool sm_defragged = false;
-                if (flash_attn_ctx.try_run_layer(fa_sm, phase_tag,
-                                                 make_prefill_reclaim_cb(sm_defragged, "prefill_flash_res_sm"))) {
-                    flash_attn_ctx.oom_bypasses    = ob_before;
-                    flash_attn_ctx.warned_fallback = warned_before;
-                    return true;
-                }
-            }
+        // 1) Fast path: resident template replay (skipped once latched off by repeated non-OOM failures).
+        if (fa.use_resident_template && !flash_attn_ctx.resident_disabled &&
+            try_resident_prefill_flash(fa, phase_tag, res_cap_2m, ob_before, warned_before)) {
+            return true;
         }
 
         // 2) Non-resident <= 2 MiB capped plan + universal slice-and-stream fallback down to 1 tile (~86 KiB).
@@ -14522,6 +14540,9 @@ public:
             if (banz_w19_arc_auth::authenticate_mme_arc_fw(
                     nullptr, &wave_arc_op9_fw_path, &fw_sha, &wave_arc_op9_cave_sha256, &authed_abi, &fw_err)) {
                 wave_arc_op9_fw_authed = true;
+                wave_arc_op9_fw_is_v5_slim =
+                    (fw_sha == banz_w19_arc_auth::kExpectedFwV16Sha256 ||
+                     fw_sha == banz_w19_arc_auth::kExpectedFwV17Sha256);
                 wave_arc_op9_abi_u8 = authed_abi;
                 wave_arc_op9_abi = (authed_abi >= 4u)
                                        ? banz_wave_mme::WaveOp9AbiVersion::kV4FwV1_2
@@ -21013,9 +21034,12 @@ public:
             const unsigned long x = std::strtoul(e, &ep, 10);
             return (ep && *ep == '\0' && x >= 1ul && x <= 64ul) ? static_cast<uint32_t>(x) : 1u;
         }();
+        const bool dec_v5_slim_ok =
+            !wave_arc_op9_fw_is_v5_slim ||
+            (want_arc_op9_v5() && want_arc_op9_v5_dyn_patch() && dec_want_op9_dedup);
         Qwen4WaveMmeMoeCtx::Op9ScratchView dec_op9_sv{};
         bool use_op9_wave_dec = false;
-        if (is_async && want_any_arc_op9() && wave_arc_op9_fw_authed &&
+        if (is_async && want_any_arc_op9() && wave_arc_op9_fw_authed && dec_v5_slim_ok &&
             banz_moe_mme::scale_mode_allowed(banz_moe_mme::BlockScaleMode::kPerNBlock128Fp8,
                                              levers.mme_moe_lossy_oracle_verified) &&
             levers.prepared_chain && !use_c5_dec && !levers.edma_sram_prefetch &&
@@ -21038,7 +21062,7 @@ public:
         }
         const Qwen4WaveMmeMoeCtx::EmbeddedWaveBucket* dec_embed_bkt = nullptr;
         bool use_embed_wave_dec = false;
-        const bool op9_min_b_bypass = (B < op9_min_batch);
+        const bool op9_min_b_bypass = (B < op9_min_batch) || !dec_v5_slim_ok;
         if (op9_min_b_bypass) {
             use_mme_moe_dec = use_grouped_moe_dec;
         }
@@ -25398,7 +25422,10 @@ public:
             const unsigned long x = std::strtoul(e, &ep, 10);
             return (ep && *ep == '\0' && x >= 1ul && x <= 64ul) ? static_cast<uint32_t>(x) : 1u;
         }();
-        const bool ver_op9_min_b_bypass = (T < ver_op9_min_batch);
+        const bool ver_v5_slim_ok =
+            !wave_arc_op9_fw_is_v5_slim ||
+            (want_arc_op9_v5() && want_arc_op9_v5_dyn_patch() && ver_want_op9_dedup);
+        const bool ver_op9_min_b_bypass = (T < ver_op9_min_batch) || !ver_v5_slim_ok;
         if (ver_op9_min_b_bypass) {
             use_mme_moe_v = use_grouped_moe_v;
         }
@@ -34119,6 +34146,8 @@ int main(int argc, char** argv) {
             uint64_t            pf_ob0 = 0ULL;
             uint64_t            pf_me0 = 0ULL;
             uint64_t            pf_we0 = 0ULL;
+            uint64_t            pf_fl0 = 0ULL; // flash_attn_ctx.layers_dispatched at prefill start
+            uint64_t            pf_rs0 = 0ULL; // flash_attn_ctx.resident_soft_failures at prefill start
             uint32_t            pf_chunks = 0u;
             double              pf_t0_ms = 0.0;
             bool                in_prefill = false; // True while slot is in Phase::kPrefill
@@ -34140,7 +34169,8 @@ int main(int argc, char** argv) {
                          "[PREFILL-POOL] slot=%u T=%zu chunks=%u batched=%d(B=%u) wall_ms=%.2f "
                          "pool_reclaims=%llu flash_rebuilds=%llu chunked_calls=%llu "
                          "plan_cache_misses=%llu flash_oom_bypasses=%llu "
-                         "moe_ecb_evictions=%llu wy_plan_evictions=%llu\n",
+                         "moe_ecb_evictions=%llu wy_plan_evictions=%llu "
+                         "flash_layers=%llu resident_soft_fails=%llu resident_disabled=%d\n",
                          s.slot_idx, s.req.prompt_ids.size(), ax.pf_chunks, int(batched), batch_sz, wall_ms,
                          static_cast<unsigned long long>(eng.flash_attn_ctx.pool_reclaims - ax.pf_pr0),
                          static_cast<unsigned long long>(eng.flash_attn_ctx.flash_rebuilds - ax.pf_fr0),
@@ -34148,7 +34178,10 @@ int main(int argc, char** argv) {
                          static_cast<unsigned long long>(eng.flash_attn_ctx.plan_cache_misses - ax.pf_pm0),
                          static_cast<unsigned long long>(eng.flash_attn_ctx.oom_bypasses - ax.pf_ob0),
                          static_cast<unsigned long long>(eng.moe_mme_ctx.ecb_evictions - ax.pf_me0),
-                         static_cast<unsigned long long>(eng.wy_ctx.plan_evictions - ax.pf_we0));
+                         static_cast<unsigned long long>(eng.wy_ctx.plan_evictions - ax.pf_we0),
+                         static_cast<unsigned long long>(eng.flash_attn_ctx.layers_dispatched - ax.pf_fl0),
+                         static_cast<unsigned long long>(eng.flash_attn_ctx.resident_soft_failures - ax.pf_rs0),
+                         int(eng.flash_attn_ctx.resident_disabled));
         };
         // [Fable Q5] Single-slot DFlash2 ring ownership (allows ANY lone active slot, never corrupts sibling!).
         int32_t df2_ring_owner_slot = -1;
@@ -34430,6 +34463,8 @@ int main(int argc, char** argv) {
             ax.pf_ob0 = eng.flash_attn_ctx.oom_bypasses;
             ax.pf_me0 = eng.moe_mme_ctx.ecb_evictions;
             ax.pf_we0 = eng.wy_ctx.plan_evictions;
+            ax.pf_fl0 = eng.flash_attn_ctx.layers_dispatched;
+            ax.pf_rs0 = eng.flash_attn_ctx.resident_soft_failures;
             ax.pf_chunks = 0u;
             ax.pf_t0_ms = banz_qwen4_p3::StdioServeLoop::steady_now_ms();
             if (active_slot_count == 0u) {
